@@ -1,29 +1,36 @@
-# EMBERFALL ISLE
+# Emberfall Isle
 
-[![make.fun · best-survival-game-20261130-2200](https://make.fun/badge/best-survival-game-20261130-2200.svg)](https://make.fun/bounty/best-survival-game-20261130-2200?utm_source=github&utm_medium=readme&utm_campaign=best-survival-game-20261130-2200)
-[![rank](https://make.fun/badge/best-survival-game-20261130-2200/sybl2710-creator/best-survival-game-20261130-2200/rank.svg)](https://make.fun/bounty/best-survival-game-20261130-2200/leaderboard?utm_source=github&utm_medium=readme&utm_campaign=best-survival-game-20261130-2200)
+[![make.fun bounty](https://img.shields.io/badge/make.fun-bounty-orange)](https://make.fun/bounty/best-survival-game-20261130-2200)
 
-**Emberfall Isle** is an original offline survival game built for the make.fun bounty.
+Emberfall Isle is a top-down 2D canvas survival game developed for the make.fun bounty `best-survival-game-20261130-2200` ($100 prize pool, free entry). Stranded on a rugged volcanic island, you must survive five demanding day and night cycles by gathering resources, constructing defenses, managing hunger, and fending off nocturnal ember wolves. Surviving until the dawn of day 5 brings victory, while health or hunger reaching zero results in defeat.
 
-## Overview
-Stranded on a volcanic island, you play as survivor **Ash**. Your goal is to survive 5 day/night cycles:
-- **By day**: Gather wood, stone, and berries.
-- **Before dark**: Build a campfire, wooden shelter, and craft a torch.
-- **Hunger & Health**: Keep your hunger meter full by eating berries or cooked items; health regenerates near lit campfires.
-- **Threats**: Fend off glowing ember wolves that hunt in the dark.
-- **Winning**: Survive until the dawn of Day 5.
+## How to Play
 
-## Controls
-- **WASD / Arrow Keys**: Move Ash
-- **Mouse Click**: Chop trees, mine rocks, pick berries, or strike wolves / place buildings
-- **1-5 Keys**: Select hotbar item (Wood, Stone, Berries, Torch, Campfire kit)
-- **Q**: Eat selected consumable (berries)
-- **B**: Toggle build mode (Campfire / Shelter / Torch)
-- **P**: Pause / Unpause
-- **M**: Mute / Unmute Audio
+- **Movement:** Use `WASD` or arrow keys to navigate across the island.
+- **Gathering:** Left-click to chop trees for wood, mine rocks for stone, or pick berries from bushes when in range.
+- **Interactions:** Press `E` to pick up items or interact with world objects.
+- **Hotbar:** Select items using keys `1` through `5`.
+- **Building:** Press `B` (or click the build ghost) to place structures:
+  - **Campfire:** 5 wood + 3 stone (provides heat, light, and health recovery).
+  - **Shelter:** 8 wood (provides refuge).
+  - **Torch:** 1 wood + 1 stone (repels wolves and lights your path).
+- **Survival:** Press `Q` to eat berries and keep your hunger bar full. 
+- **Controls:** Press `P` to pause and `M` to mute audio.
 
-## Deterministic Scene Hooks
-- `?shot=start` — Title screen
-- `?shot=day` — Daytime gameplay & gathering
-- `?shot=night` — Night survival against ember wolves
-- `?shot=end` — Victory/Defeat end screen
+## Technical Implementation
+
+- **Pure Canvas & Web Audio:** Built entirely with native 2D HTML5 canvas and vanilla JavaScript ES modules. No external engines, libraries, external images, or network requests are used. All graphics are drawn procedurally, and sound effects are dynamically synthesized using the WebAudio API.
+- **Structure:** Entry point is at `game/index.html`, with modular scripts organized under `game/src/`.
+- **Determinism:** Supports screenshot staging and deterministic rendering via query parameters (`?shot=start|day|night|end&seed=1`).
+
+## Getting Started
+
+Serve the repository root using any static web server (or the included dev server script) and open `game/index.html` in your browser.
+
+```bash
+deno run --allow-net --allow-read serve.ts
+```
+
+## License
+
+Distributed under the MIT License. See [LICENSE](LICENSE) for details.

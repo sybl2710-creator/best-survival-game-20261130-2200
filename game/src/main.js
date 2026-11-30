@@ -1,165 +1,293 @@
-import { CONFIG } from './config.js';
-import { World } from './world.js';
-import { InputHandler } from './input.js';
-import { Renderer } from './render.js';
-import { audio } from './audio.js';
-import { handleShotParam } from './shots.js';
+import { createRNG, dist, clamp, createWorld, gatherNearestResource, eatBerry, toggleTorch, craftBuilding, stepWorld } from './world.js';
+import { drawWorld, drawHUD, drawTitle, drawEnd, addFloater } from './render.js';
+import { stageShot, paintShot } from './shots.js';
 
 const canvas = document.getElementById('gameCanvas');
-const world = new World(12345);
-const input = new InputHandler(canvas);
-const renderer = new Renderer(canvas);
+const ctx = canvas ? canvas.getContext('2d') : null;
 
-const isShotMode = handleShotParam(world);
+// Audio Synth
+let audioCtx = null;
+let muted = false;
 
-input.onAction = (action) => {
-  if (world.gameState === 'title') {
-    world.gameState = 'playing';
-    return;
+function initAudio() {
+  if (!audioCtx) {
+    const AudioContext = window.AudioContext || window.webkitAudioContext;
+    if (AudioContext) audioCtx = new AudioContext();
   }
-  if ((world.gameState === 'gameover' || world.gameState === 'victory') && input.keys['r']) {
-    world.gameState = 'playing';
-    world.currentDay = 1;
-    world.player.health = CONFIG.playerMaxHealth;
-    world.player.hunger = CONFIG.playerMaxHunger;
-    world.generateIsland();
-    return;
+  if (audioCtx && audioCtx.state === 'suspended') {
+    audioCtx.resume();
   }
-  if (action === 'pause') {
-    if (world.gameState === 'playing') world.gameState = 'paused';
-    else if (world.gameState === 'paused') world.gameState = 'playing';
+}
+
+function beep(freq, durMs, type = 'sine', gainVal = 0.1) {
+  if (muted || !audioCtx) return;
+  try {
+    const osc = audioCtx.createOscillator();
+    const gain = audioCtx.createGain();
+    osc.type = type;
+    osc.frequency.setValueAtTime(freq, audioCtx.currentTime);
+    gain.gain.setValueAtTime(gainVal, audioCtx.currentTime);
+    gain.gain.exponentialRampToValueAtTime(0.0001, audioCtx.currentTime + durMs / 1000);
+    osc.connect(gain);
+    gain.connect(audioCtx.destination);
+    osc.start();
+    osc.stop(audioCtx.currentTime + durMs / 1000);
+  } catch (e) {
+    // ignore audio errors
   }
-  if (action === 'mute') {
-    audio.muted = !audio.muted;
-  }
-  if (action === 'eat') {
-    if (world.player.inventory.berries > 0 && world.player.hunger < CONFIG.playerMaxHunger) {
-      world.player.inventory.berries--;
-      world.player.hunger = Math.min(CONFIG.playerMaxHunger, world.player.hunger + 25);
-      audio.playPickup();
-      world.addFloatingText('+25 Hunger', world.player.x, world.player.y - 20, '#f97316');
+}
+
+function playChop() { beep(880, 60, 'square', 0.12); }
+function playPickup() { beep(1200, 80, 'sine', 0.1); }
+function playEat() { beep(600, 100, 'triangle', 0.1); }
+function playCraft() {
+  beep(440, 80, 'sine', 0.15);
+  setTimeout(() => beep(660, 120, 'sine', 0.15), 90);
+}
+function playRepel() { beep(150, 200, 'sawtooth', 0.2); }
+function playGameOver() {
+  [400, 300, 200, 100].forEach((f, i) => {
+    setTimeout(() => beep(f, 200, 'sawtooth', 0.2), i * 180);
+  });
+}
+function playWin() {
+  [523, 659, 784, 1046].forEach((f, i) => {
+    setTimeout(() => beep(f, 150, 'sine', 0.15), i * 120);
+  });
+}
+
+// State & Input
+const keys = {};
+let mouseX = 0, mouseY = 0;
+let buildGhost = null; // null | 'campfire' | 'shelter' | 'torch'
+let paused = false;
+let gameStarted = false;
+let lastGameOverState = null;
+
+const urlParams = new URLSearchParams(window.location.search);
+const shotParam = urlParams.get('shot');
+const seedParam = parseInt(urlParams.get('seed') || '1', 10);
+
+let world = createWorld(seedParam);
+
+if (shotParam && ctx) {
+  paintShot(ctx, shotParam, seedParam);
+} else {
+  // Event listeners
+  window.addEventListener('keydown', (e) => {
+    initAudio();
+    keys[e.key.toLowerCase()] = true;
+    keys[e.code] = true;
+
+    if (!gameStarted && (e.key === ' ' || e.key === 'Enter' || e.key.toLowerCase() === 'w' || e.key.toLowerCase() === 'a' || e.key.toLowerCase() === 's' || e.key.toLowerCase() === 'd')) {
+      gameStarted = true;
+      world.status = 'playing';
+      return;
     }
-  }
-  if (action === 'toggleBuild') {
-    const keys = ['campfire', 'shelter', 'torch'];
-    const currentBuild = input.buildMode;
-    const nextIdx = currentBuild ? (keys.indexOf(currentBuild) + 1) % keys.length : 0;
-    input.buildMode = keys[nextIdx];
-    world.addFloatingText(`Build: ${input.buildMode.toUpperCase()}`, world.player.x, world.player.y - 20, '#38bdf8');
-  }
-  if (action === 'click' && world.gameState === 'playing') {
-    const camX = world.player.x - CONFIG.canvasWidth / 2;
-    const camY = world.player.y - CONFIG.canvasHeight / 2;
-    const worldClickX = input.mouse.x + camX;
-    const worldClickY = input.mouse.y + camY;
 
-    let acted = false;
-    for (let i = world.objects.length - 1; i >= 0; i--) {
-      const obj = world.objects[i];
-      const dist = Math.hypot(obj.x - worldClickX, obj.y - worldClickY);
-      if (dist < 40) {
-        acted = true;
-        if (obj.type === 'tree') {
-          obj.health -= 25;
-          audio.playChop();
-          world.addFloatingText('+2 Wood', obj.x, obj.y, '#4ade80');
-          world.player.inventory.wood = (world.player.inventory.wood || 0) + 2;
-          world.stats.gathered += 2;
-          if (obj.health <= 0) {
-            world.objects.splice(i, 1);
-          }
-        } else if (obj.type === 'rock') {
-          obj.health -= 25;
-          audio.playChop();
-          world.addFloatingText('+2 Stone', obj.x, obj.y, '#94a3b8');
-          world.player.inventory.stone = (world.player.inventory.stone || 0) + 2;
-          world.stats.gathered += 2;
-          if (obj.health <= 0) {
-            world.objects.splice(i, 1);
-          }
-        } else if (obj.type === 'bush') {
-          audio.playPickup();
-          world.addFloatingText('+3 Berries', obj.x, obj.y, '#f43f5e');
-          world.player.inventory.berries = (world.player.inventory.berries || 0) + 3;
-          world.stats.gathered += 3;
-          world.objects.splice(i, 1);
-        } else if (obj.type === 'campfire' && !obj.lit) {
-          obj.lit = true;
-          audio.playCraft();
-          world.addFloatingText('Lit Campfire', obj.x, obj.y, '#f97316');
+    if (e.key.toLowerCase() === 'm') {
+      muted = !muted;
+    }
+    if (e.key.toLowerCase() === 'p' && world.status === 'playing') {
+      paused = !paused;
+    }
+    if (e.key.toLowerCase() === 'r') {
+      world = createWorld(Math.floor(Math.random() * 100000));
+      world.status = 'playing';
+      gameStarted = true;
+      paused = false;
+      buildGhost = null;
+    }
+
+    // Hotbar slots 1-5
+    if (['1', '2', '3', '4', '5'].includes(e.key)) {
+      world.hero.selectedSlot = parseInt(e.key, 10);
+    }
+
+    // Eat berry on Q
+    if (e.key.toLowerCase() === 'q') {
+      if (eatBerry(world)) {
+        playEat();
+      }
+    }
+
+    // Cycle build ghost on B
+    if (e.key.toLowerCase() === 'b') {
+      const types = [null, 'campfire', 'shelter', 'torch'];
+      const idx = types.indexOf(buildGhost);
+      buildGhost = types[(idx + 1) % types.length];
+      playPickup();
+    }
+
+    // E to gather / interact
+    if (e.key.toLowerCase() === 'e') {
+      const res = gatherNearestResource(world, 3.5);
+      if (res) {
+        playChop();
+        const label = `+${res.amount} ${res.kind.charAt(0).toUpperCase() + res.kind.slice(1)}`;
+        addFloater(label, res.x, res.y);
+      }
+    }
+  });
+
+  window.addEventListener('keyup', (e) => {
+    keys[e.key.toLowerCase()] = false;
+    keys[e.code] = false;
+  });
+
+  if (canvas) {
+    canvas.addEventListener('mousemove', (e) => {
+      const rect = canvas.getBoundingClientRect();
+      mouseX = e.clientX - rect.left;
+      mouseY = e.clientY - rect.top;
+    });
+
+    canvas.addEventListener('click', (e) => {
+      initAudio();
+      if (!gameStarted) {
+        gameStarted = true;
+        world.status = 'playing';
+        return;
+      }
+      if (world.status === 'survived' || world.status === 'fallen') {
+        world = createWorld(Math.floor(Math.random() * 100000));
+        world.status = 'playing';
+        gameStarted = true;
+        paused = false;
+        buildGhost = null;
+        return;
+      }
+      if (paused) return;
+
+      // Check if clicking near a wolf to repel
+      const camX = world.hero.x * 40 - canvas.width / 2;
+      const camY = world.hero.y * 40 - canvas.height / 2;
+      const worldClickX = (mouseX + camX) / 40;
+      const worldClickY = (mouseY + camY) / 40;
+
+      let repelledWolf = false;
+      for (const w of world.wolves) {
+        if (dist(worldClickX, worldClickY, w.x, w.y) < 2.5) {
+          w.state = 'flee';
+          world.score.wolvesRepelled = (world.score.wolvesRepelled || 0) + 1;
+          playRepel();
+          addFloater('Repelled!', w.x, w.y);
+          repelledWolf = true;
+          break;
         }
-        break;
       }
-    }
+      if (repelledWolf) return;
 
-    if (!acted && input.buildMode) {
-      const costMap = {
-        campfire: { wood: 5, stone: 3 },
-        shelter: { wood: 8, stone: 2 },
-        torch: { wood: 2, stone: 1 },
-      };
-      const cost = costMap[input.buildMode];
-      if (cost && (world.player.inventory.wood >= cost.wood && world.player.inventory.stone >= cost.stone)) {
-        world.player.inventory.wood -= cost.wood;
-        world.player.inventory.stone -= cost.stone;
-        audio.playCraft();
-        world.objects.push({
-          id: `built_${Date.now()}`,
-          type: input.buildMode,
-          x: worldClickX,
-          y: worldClickY,
-          health: 100,
-          maxHealth: 100,
-          lit: input.buildMode === 'campfire' || input.buildMode === 'torch',
-        });
-        world.stats.built++;
-        world.addFloatingText(`Built ${input.buildMode}!`, worldClickX, worldClickY, '#facc15');
-        input.buildMode = null;
+      if (buildGhost) {
+        if (craftBuilding(world, buildGhost)) {
+          playCraft();
+          addFloater(`Built ${buildGhost}!`, world.hero.x, world.hero.y);
+          buildGhost = null;
+        } else {
+          beep(200, 100, 'sawtooth', 0.1);
+        }
       } else {
-        world.addFloatingText('Not enough resources!', world.player.x, world.player.y - 20, '#ef4444');
+        const res = gatherNearestResource(world, 3.5);
+        if (res) {
+          playChop();
+          const label = `+${res.amount} ${res.kind.charAt(0).toUpperCase() + res.kind.slice(1)}`;
+          addFloater(label, res.x, res.y);
+        }
       }
-    }
+    });
   }
-};
+}
 
 let lastTime = performance.now();
 
-function gameLoop(now) {
-  const dt = Math.min(0.1, (now - lastTime) / 1000);
-  lastTime = now;
+function gameLoop(timestamp) {
+  const dt = Math.min((timestamp - lastTime) / 1000, 0.05);
+  lastTime = timestamp;
 
-  if (world.gameState === 'playing') {
-    let dx = 0;
-    let dy = 0;
-    if (input.keys['w'] || input.keys['arrowup']) dy -= 1;
-    if (input.keys['s'] || input.keys['arrowdown']) dy += 1;
-    if (input.keys['a'] || input.keys['arrowleft']) dx -= 1;
-    if (input.keys['d'] || input.keys['arrowright']) dx += 1;
+  if (ctx && canvas) {
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
 
-    if (dx !== 0 && dy !== 0) {
-      dx *= 0.7071;
-      dy *= 0.7071;
+    if (!gameStarted || (world.status === 'title' && !gameStarted)) {
+      drawTitle(ctx, world);
+      ctx.fillStyle = '#fff';
+      ctx.font = '20px sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText('Press any key or click to start surviving', canvas.width / 2, canvas.height / 2 + 120);
+    } else if (world.status === 'survived' || world.status === 'fallen') {
+      if (lastGameOverState !== world.status) {
+        lastGameOverState = world.status;
+        if (world.status === 'survived') playWin();
+        else playGameOver();
+      }
+      drawEnd(ctx, world);
+    } else {
+      if (!paused) {
+        let up = keys['w'] || keys['arrowup'] || keys['KeyW'] || keys['ArrowUp'];
+        let down = keys['s'] || keys['arrowdown'] || keys['KeyS'] || keys['ArrowDown'];
+        let left = keys['a'] || keys['arrowleft'] || keys['KeyA'] || keys['ArrowLeft'];
+        let right = keys['d'] || keys['arrowright'] || keys['KeyD'] || keys['ArrowRight'];
+
+        let dx = (right ? 1 : 0) - (left ? 1 : 0);
+        let dy = (down ? 1 : 0) - (up ? 1 : 0);
+
+        if (dx !== 0 && dy !== 0) {
+          dx *= 0.7071;
+          dy *= 0.7071;
+        }
+
+        const input = {
+          dx,
+          dy,
+          moveX: dx,
+          moveY: dy,
+          up: !!up,
+          down: !!down,
+          left: !!left,
+          right: !!right,
+          keys
+        };
+
+        if (Math.abs(dx) > Math.abs(dy)) {
+          if (dx > 0) world.hero.facing = 'right';
+          else if (dx < 0) world.hero.facing = 'left';
+        } else if (Math.abs(dy) > 0) {
+          if (dy > 0) world.hero.facing = 'down';
+          else if (dy < 0) world.hero.facing = 'up';
+        }
+
+        world = stepWorld(world, dt, input);
+      }
+
+      drawWorld(ctx, world, dt);
+      drawHUD(ctx, world);
+
+      if (buildGhost) {
+        ctx.save();
+        ctx.fillStyle = 'rgba(0, 0, 0, 0.7)';
+        ctx.fillRect(canvas.width / 2 - 120, canvas.height - 90, 240, 30);
+        ctx.fillStyle = '#ffcc00';
+        ctx.font = 'bold 16px sans-serif';
+        ctx.textAlign = 'center';
+        ctx.fillText(`BUILD MODE: ${buildGhost.toUpperCase()} (Click to Place, B to cycle)`, canvas.width / 2, canvas.height - 70);
+        ctx.restore();
+      }
+
+      if (paused) {
+        ctx.save();
+        ctx.fillStyle = 'rgba(0, 0, 0, 0.5)';
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+        ctx.fillStyle = '#ffffff';
+        ctx.font = 'bold 48px sans-serif';
+        ctx.textAlign = 'center';
+        ctx.fillText('PAUSED', canvas.width / 2, canvas.height / 2);
+        ctx.font = '20px sans-serif';
+        ctx.fillText('Press P to Resume', canvas.width / 2, canvas.height / 2 + 50);
+        ctx.restore();
+      }
     }
-
-    world.player.x += dx * CONFIG.playerSpeed * dt;
-    world.player.y += dy * CONFIG.playerSpeed * dt;
-
-    const centerX = CONFIG.worldWidth / 2;
-    const centerY = CONFIG.worldHeight / 2;
-    const distFromCenter = Math.hypot(world.player.x - centerX, world.player.y - centerY);
-    if (distFromCenter > 950) {
-      const angle = Math.atan2(world.player.y - centerY, world.player.x - centerX);
-      world.player.x = centerX + Math.cos(angle) * 950;
-      world.player.y = centerY + Math.sin(angle) * 950;
-    }
-
-    world.update(dt);
   }
-
-  renderer.render(world);
-  input.resetFrame();
 
   requestAnimationFrame(gameLoop);
 }
 
-requestAnimationFrame(gameLoop);
+if (!shotParam) requestAnimationFrame(gameLoop);

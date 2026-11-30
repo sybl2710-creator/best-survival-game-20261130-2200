@@ -1,92 +1,94 @@
-export function handleShotParam(world) {
-  const params = new URLSearchParams(window.location.search);
-  const shot = params.get('shot');
-  if (!shot) return false;
-  world.shotMode = shot;
+import { createWorld, createRNG } from './world.js';
+import { drawWorld, drawHUD, drawTitle, drawEnd, addFloater } from './render.js';
 
-  if (shot === 'start') {
-    world.gameState = 'title';
-  } else if (shot === 'day') {
-    world.gameState = 'playing';
-    world.dayTime = 15; // Day phase
-    world.currentDay = 2;
-    world.player.health = 100;
-    world.player.hunger = 90;
-    world.player.inventory.wood = 15;
-    world.player.inventory.stone = 10;
-    world.player.inventory.berries = 8;
-    world.player.inventory.torch = 2;
-    world.player.inventory.campfire = 1;
+export function stageShot(name, seed = 1) {
+  const world = createWorld(seed);
+  const cx = world.mapSize / 2;
+  const cy = world.mapSize / 2;
+  world.hero.x = cx;
+  world.hero.y = cy;
 
-    // Tree mid-chop next to player with "+2 Wood" floating text
-    const px = world.player.x;
-    const py = world.player.y;
-    if (!world.objects.some(o => o.id === 'shot_tree')) {
-      world.objects.push({
-        id: 'shot_tree',
-        type: 'tree',
-        x: px + 45,
-        y: py - 15,
-        health: 25,
-        maxHealth: 50,
-      });
+  let mode = 'play';
+
+  if (name === 'start') {
+    world.timeOfDay = 40;
+    world.isNight = false;
+    world.hero.x = cx - 2;
+    world.hero.y = cy;
+    world.buildings = [{ id: 'cf1', kind: 'campfire', x: cx, y: cy, lit: true }];
+    mode = 'title';
+  } else if (name === 'day') {
+    world.timeOfDay = 20;
+    world.isNight = false;
+    world.hero.health = 95;
+    world.hero.hunger = 85;
+    world.hero.inventory = { wood: 12, stone: 5, berries: 3, torch: 1, campfireKit: 1 };
+    world.hero.x = cx;
+    world.hero.y = cy;
+    if (world.resources.length > 0) {
+      world.resources[0].x = cx + 2;
+      world.resources[0].y = cy;
+      world.resources[0].kind = 'tree';
     }
-    if (!world.floatingTexts.some(ft => ft.text === '+2 Wood')) {
-      world.addFloatingText('+2 Wood', px + 45, py - 45, '#4ade80');
-    }
-  } else if (shot === 'night') {
-    world.gameState = 'playing';
-    world.dayTime = 58; // Night phase
-    world.currentDay = 3;
-    world.player.health = 80;
-    world.player.hunger = 30; // Hunger low (30)
-
-    const px = world.player.x;
-    const py = world.player.y;
-    // Lit campfire + shelter + torch built near player
-    world.objects.push(
-      {
-        id: 'shot_night_fire',
-        type: 'campfire',
-        x: px + 60,
-        y: py + 20,
-        health: 100,
-        maxHealth: 100,
-        lit: true,
-      },
-      {
-        id: 'shot_night_shelter',
-        type: 'shelter',
-        x: px - 70,
-        y: py - 30,
-        health: 200,
-        maxHealth: 200,
-      },
-      {
-        id: 'shot_night_torch',
-        type: 'torch',
-        x: px + 30,
-        y: py - 50,
-        health: 100,
-        maxHealth: 100,
-      }
-    );
-
-    // 2 ember wolves closing in
-    world.wolves = [
-      { id: 'w1', x: px + 140, y: py - 80, speed: 120, health: 40 },
-      { id: 'w2', x: px - 130, y: py + 90, speed: 120, health: 40 },
+    addFloater('+1 Wood', cx + 2, cy - 1);
+    mode = 'play';
+  } else if (name === 'night') {
+    world.timeOfDay = 60;
+    world.isNight = true;
+    world.hero.health = 80;
+    world.hero.hunger = 18;
+    world.hero.isTorchLit = true;
+    world.hero.x = cx;
+    world.hero.y = cy;
+    world.buildings = [
+      { id: 'cf1', kind: 'campfire', x: cx, y: cy, lit: true },
+      { id: 'sh1', kind: 'shelter', x: cx - 3, y: cy - 2 },
+      { id: 't1', kind: 'torch', x: cx + 1, y: cy + 1, lit: true }
     ];
-  } else if (shot === 'end') {
-    world.gameState = 'victory';
-    world.currentDay = 5;
-    world.stats.gathered = 54;
-    world.stats.built = 8;
+    world.wolves = [
+      { id: 'w1', x: cx - 4, y: cy + 3, speed: 4, state: 'chase' },
+      { id: 'w2', x: cx + 4, y: cy - 3, speed: 4, state: 'chase' }
+    ];
+    mode = 'play';
+  } else if (name === 'end') {
+    world.timeOfDay = 0;
+    world.isNight = false;
+    world.status = 'survived';
+    world.dayCount = 5;
+    world.score = { daysSurvived: 5, resourcesGathered: 47, wolvesRepelled: 6 };
+    world.hero.x = cx;
+    world.hero.y = cy;
+    world.buildings = [{ id: 'cf1', kind: 'campfire', x: cx, y: cy, lit: true }];
+    mode = 'end';
   }
 
-  setTimeout(() => {
-    window.__shotReady = true;
-  }, 100);
-
-  return true;
+  return { world, mode };
 }
+
+export function paintShot(ctx, name, seed = 1) {
+  const { world, mode } = stageShot(name, seed);
+  const dt = 0.016;
+
+  drawWorld(ctx, world, dt);
+  if (mode === 'title') {
+    drawTitle(ctx, world);
+  } else if (mode === 'play') {
+    drawHUD(ctx, world);
+  } else if (mode === 'end') {
+    drawEnd(ctx, world);
+  }
+
+  drawWorld(ctx, world, dt);
+  if (mode === 'title') {
+    drawTitle(ctx, world);
+  } else if (mode === 'play') {
+    drawHUD(ctx, world);
+  } else if (mode === 'end') {
+    drawEnd(ctx, world);
+  }
+
+  if (typeof window !== 'undefined') {
+    window.__shotReady = true;
+  }
+}
+
