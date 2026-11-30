@@ -1,6 +1,8 @@
 # Emberfall Isle
 
-[![make.fun bounty](https://img.shields.io/badge/make.fun-bounty-orange)](https://make.fun/bounty/best-survival-game-20261130-2200)
+[![make.fun · best-survival-game-20261130-2200](https://make.fun/badge/best-survival-game-20261130-2200.svg)](https://make.fun/bounty/best-survival-game-20261130-2200?utm_source=github&utm_medium=readme&utm_campaign=best-survival-game-20261130-2200)
+[![rank](https://make.fun/badge/best-survival-game-20261130-2200/sybl2710-creator/best-survival-game-20261130-2200/rank.svg)](https://make.fun/bounty/best-survival-game-20261130-2200/leaderboard?utm_source=github&utm_medium=readme&utm_campaign=best-survival-game-20261130-2200)
+[![reward](https://make.fun/badge/best-survival-game-20261130-2200/sybl2710-creator/best-survival-game-20261130-2200/reward.svg)](https://make.fun/bounty/best-survival-game-20261130-2200?utm_source=github&utm_medium=readme&utm_campaign=best-survival-game-20261130-2200)
 
 Emberfall Isle is a top-down 2D canvas survival game developed for the make.fun bounty `best-survival-game-20261130-2200` ($100 prize pool, free entry). Stranded on a rugged volcanic island, you must survive five demanding day and night cycles by gathering resources, constructing defenses, managing hunger, and fending off nocturnal ember wolves. Surviving until the dawn of day 5 brings victory, while health or hunger reaching zero results in defeat.
 
